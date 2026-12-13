@@ -38,6 +38,8 @@ function resolveHeaderEntryHost() {
  * 再叠一层轮询只会加重 header 附近的渲染竞争。
  */
 let headerButtonRetryScheduled = false;
+// 顶栏容器缺失只告警一次，避免重试路径反复刷控制台。
+let headerButtonHostWarned = false;
 function scheduleHeaderButtonRetry() {
   if (headerButtonRetryScheduled) return;
   headerButtonRetryScheduled = true;
@@ -58,6 +60,29 @@ function scheduleHeaderButtonRetry() {
 }
 
 /**
+ * 顶栏渲染晚于脚本执行时的兜底挂载。
+ *
+ * 为什么必须有：正式版以 `@run-at document-idle` 注入，通常在 B 站新版首页（Vue SPA）
+ * 把顶栏渲染出来**之前**就执行到了 initializeScript()；此时 `.right-entry__main`
+ * 还不存在，`addBlacklistManagerButton()` 直接 return。而观察器只观察信息流容器
+ * （主页是 `#feedchannel-main`），顶栏不在其子树里，**等不到顶层 mutation**，
+ * 于是按钮永久缺席 —— 这就是「dev 版正常、正式版看不到功能图标」的根因：
+ * dev 加载器要先 GM_xmlhttpRequest 拉包再 eval，天然晚几百毫秒，反而躲过了这个竞态。
+ *
+ * 这里用 load 事件 + 几次错峰重试兜底；addBlacklistManagerButton 自身幂等，
+ * 多调几次没有副作用（已有按钮会提前 return）。
+ */
+let headerButtonMountHooksInstalled = false;
+function installHeaderButtonMountHooks() {
+  if (headerButtonMountHooksInstalled) return;
+  headerButtonMountHooksInstalled = true;
+  window.addEventListener("load", () => addBlacklistManagerButton());
+  [0, 500, 1500, 3000, 8000].forEach((delay) => {
+    setTimeout(() => addBlacklistManagerButton(), delay);
+  });
+}
+
+/**
  * 将黑名单管理器按钮添加到右侧导航条。
  */
 function addBlacklistManagerButton() {
@@ -66,7 +91,16 @@ function addBlacklistManagerButton() {
   // （`.right-entry` 只剩外框）。优先用新宿主，同时保留旧宿主兜底。
   const rightEntry = resolveHeaderEntryHost();
   if (!rightEntry) {
-    console.warn("[🫥BlackList] 未找到右侧导航栏(.right-entry__main / .right-entry)");
+    // ⚠️ 容器还没渲染时**必须排重试**，不能只 warn 就返回：
+    // 正式版注入早于新版首页的顶栏渲染，而观察器又等不到顶栏的 mutation，
+    // 不重试按钮就永久缺席（dev 版因为加载更晚才看起来正常）。
+    if (!headerButtonHostWarned) {
+      headerButtonHostWarned = true;
+      console.warn(
+        "[🫥BlackList] 顶栏容器尚未渲染(.right-entry__main / .right-entry)，已排队重试挂载管理按钮"
+      );
+    }
+    scheduleHeaderButtonRetry();
     return;
   }
   // 幂等：已经挂过就直接返回，避免重复插入。
@@ -155,6 +189,8 @@ function toggleHeaderButtonVisibility() {
  * 完全无从判断）。所以缺授权时明确报出来，并给出可执行的解决办法。
  */
 function initTampermonkeyMenu() {
+  // 先装“顶栏晚渲染”的兜底挂载（不依赖 GM 菜单授权；正式版常早于顶栏渲染）。
+  installHeaderButtonMountHooks();
   if (typeof GM_registerMenuCommand !== "function") {
     console.warn(
       "[🫥BlackList] 当前未获得 GM_registerMenuCommand 授权，油猴菜单里的" +

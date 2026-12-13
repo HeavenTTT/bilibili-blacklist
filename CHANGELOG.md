@@ -1,5 +1,24 @@
 # 更新记录 (Changelog)
 
+## [2.0.7] - 修复正式版顶栏管理按钮不显示（dev 正常）
+
+### 修复
+
+- **正式版顶栏「卡比」管理按钮不再缺席**：正式版以 `@run-at document-idle` 注入，通常早于
+  B 站新版首页（Vue SPA）渲染出顶栏；此时 `.right-entry__main / .right-entry` 还不存在，
+  `addBlacklistManagerButton()` 只 `console.warn` 就返回，**没有任何重试**。而观察器只观察
+  信息流容器（主页 `#feedchannel-main`），顶栏不在其子树内、等不到顶层 mutation，
+  于是按钮永久不出现。dev 加载器要先经 `GM_xmlhttpRequest` 拉包再 `eval`，天然晚几百毫秒，
+  反而躲过了这个竞态 —— 这就是「dev 版一切正常、正式版看不到功能图标」的根因。
+  现在：
+  - 容器缺失时改为**排队重试**（`scheduleHeaderButtonRetry` 轮询等容器出现）；
+  - 新增 `installHeaderButtonMountHooks()`：`load` 事件 + 0/500/1500/3000/8000ms 错峰补挂；
+  - 非播放页的 8s 兜底巡检、播放页的 2.5s 定时器也各补一次 `addBlacklistManagerButton()`
+    （函数幂等，已有按钮会提前返回），即使 header 被重渲染顶掉也能自愈；
+  - 容器缺失告警只打一次，避免重试路径刷控制台。
+- 实测（dev 构建）：主页顶栏按钮正常单实例挂载（角标计数正常）、控制台无新增告警；
+  `check:build` / 冒烟检查 / `node --check` 全通过。
+
 ## [2.0.6] - 修复多语言改动导致主页功能失效
 
 ### 修复

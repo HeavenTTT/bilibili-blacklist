@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        Bilibili-BlackList
 // @namespace   https://github.com/HeavenTTT/bilibili-blacklist
-// @version     2.0.6
+// @version     2.0.7
 // @author      HeavenTTT
 // @description Bilibili UP屏蔽插件 - 屏蔽UP主视频卡片，支持精确匹配和正则匹配，支持视频页面、分类页面、搜索页面等。
 // @match       *://*.bilibili.com/*
@@ -3104,6 +3104,7 @@ function resolveHeaderEntryHost() {
 }
 
 let headerButtonRetryScheduled = false;
+let headerButtonHostWarned = false;
 function scheduleHeaderButtonRetry() {
   if (headerButtonRetryScheduled) return;
   headerButtonRetryScheduled = true;
@@ -3121,11 +3122,27 @@ function scheduleHeaderButtonRetry() {
   );
 }
 
+let headerButtonMountHooksInstalled = false;
+function installHeaderButtonMountHooks() {
+  if (headerButtonMountHooksInstalled) return;
+  headerButtonMountHooksInstalled = true;
+  window.addEventListener("load", () => addBlacklistManagerButton());
+  [0, 500, 1500, 3000, 8000].forEach((delay) => {
+    setTimeout(() => addBlacklistManagerButton(), delay);
+  });
+}
+
 function addBlacklistManagerButton() {
   if (!globalPluginConfig.flagHeaderButton) return;
   const rightEntry = resolveHeaderEntryHost();
   if (!rightEntry) {
-    console.warn("[🫥BlackList] 未找到右侧导航栏(.right-entry__main / .right-entry)");
+    if (!headerButtonHostWarned) {
+      headerButtonHostWarned = true;
+      console.warn(
+        "[🫥BlackList] 顶栏容器尚未渲染(.right-entry__main / .right-entry)，已排队重试挂载管理按钮"
+      );
+    }
+    scheduleHeaderButtonRetry();
     return;
   }
   if (rightEntry.querySelector("#bilibili-blacklist-manager-button")) return;
@@ -3179,6 +3196,7 @@ function toggleHeaderButtonVisibility() {
 }
 
 function initTampermonkeyMenu() {
+  installHeaderButtonMountHooks();
   if (typeof GM_registerMenuCommand !== "function") {
     console.warn(
       "[🫥BlackList] 当前未获得 GM_registerMenuCommand 授权，油猴菜单里的" +
@@ -4563,6 +4581,7 @@ function initializeScript() {
       ensureObserverAttached();
       lastBlockScanExecutionTime = 0;
       scanAndBlockVideoCards();
+      addBlacklistManagerButton();
     }, 8000);
   }
 
@@ -4762,6 +4781,7 @@ function startVideoPageProcessing() {
   setInterval(() => {
     scanAndBlockVideoCards();
     ensureObserverAttached();
+    addBlacklistManagerButton();
     if (!watchVideoSwitch()) {
       resolveVideoPageAds();
     }

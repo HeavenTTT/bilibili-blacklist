@@ -65,6 +65,9 @@ function initializeScript() {
       ensureObserverAttached(); // 观察根被整体替换时重连
       lastBlockScanExecutionTime = 0; // 绕过节流，保证这一轮真的扫一次
       scanAndBlockVideoCards();
+      // 顶栏按钮兜底：正式版可能早于 B 站顶栏渲染，若首次挂载失败、观察器又等不到
+      // 顶层 mutation（观察根是信息流容器），这里周期性补挂一次（函数幂等、开销可忽略）。
+      addBlacklistManagerButton();
     }, 8000);
   }
 
@@ -413,6 +416,8 @@ function startVideoPageProcessing() {
     scanAndBlockVideoCards();
     // 观察根节点被整体替换时重连，否则此后新卡片/新广告都不会再触发观察器
     ensureObserverAttached();
+    // 顶栏按钮兜底：header 重渲染把按钮顶掉时重新挂载（内部有幂等 + videoHeaderReady 闸门）
+    addBlacklistManagerButton();
     // 刚检测到切视频时只做预覆盖，判定交给观察器的新元素触发（或 1.5s 兜底），
     // 避免在新广告渲染出来之前就把预覆盖解除掉。
     if (!watchVideoSwitch()) {
