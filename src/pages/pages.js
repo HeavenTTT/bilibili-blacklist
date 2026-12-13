@@ -109,7 +109,39 @@ const LANG_STR = [
 // 辅助函数：生成所有可能的前缀
 // 将 zh-Hans 转换为空字符串 "" (即无前缀)，其他转换为 "/en", "/ja" 等
 function getLangPrefixes() {
-  return LANG_STR.map(lang => `/${lang}`);
+  // ⚠️ zh-Hans（默认简体）在 B 站没有 URL 前缀，必须映射为空字符串。
+  // 这里若只返回 "/zh-Hans" 之类的非空前缀，默认主页 "/" 会被判成“不支持的页面”，
+  // initializeScript 直接 return —— 表现为**整个主页功能失效**（插件面板都不出现）。
+  return LANG_STR.map((lang) => (lang === "zh-Hans" ? "" : `/${lang}`));
+}
+
+/**
+ * 当前页面命中的语言前缀（默认语言返回空字符串 ""）。
+ * @returns {string}
+ */
+function getLangPrefix() {
+  const path = location.pathname;
+  const prefixes = getLangPrefixes();
+  for (let i = 0; i < prefixes.length; i++) {
+    const prefix = prefixes[i];
+    if (!prefix) continue; // 默认语言没有前缀，不参与匹配
+    if (path === prefix || path.startsWith(prefix + "/")) return prefix;
+  }
+  return "";
+}
+
+/**
+ * 去掉语言前缀后的 pathname（默认语言原样返回）。
+ * 例如 "/en/video/BVxxx" → "/video/BVxxx"，"/video/BVxxx" 保持不变。
+ * 各页面判定统一走它，避免每个 isCurrentPageXxx 各写一套前缀逻辑后漂移。
+ * @param {string} pathname
+ * @returns {string}
+ */
+function stripLangPrefix(pathname) {
+  const prefix = getLangPrefix();
+  if (!prefix) return pathname;
+  const rest = pathname.slice(prefix.length);
+  return rest === "" ? "/" : rest;
 }
 let isfirstLoad = true;// 监听DOMContentLoaded并检查readyState以进行早期初始化
 // initializeScript 内部已通过 isfirstLoad 保证只执行一次
@@ -129,19 +161,10 @@ document.addEventListener("DOMContentLoaded", initializeScript);
  */
 function isCurrentPageMain() {
   if (location.hostname !== "www.bilibili.com") return false;
-  
-  const path = location.pathname;
-  const prefixes = getLangPrefixes(); 
-  // prefixes 结果: ["", "/zh-Hant", "/en", "/ja", "/th", ...]
-
-  return prefixes.some(prefix => {
-    // 针对默认前缀 "" 生成: "/" 和 "/index.html"
-    // 针对其他前缀 "/en" 生成: "/en/", "/en/index.html", "/en"
-    const rootPath = prefix === "" ? "/" : `${prefix}/`;
-    const indexPath = `${prefix}/index.html`;
-    
-    return path === rootPath || path === indexPath || path === prefix;
-  });
+  // 默认语言主页没有前缀（"/"、"/index.html"），其它语言形如 "/en/"、"/en"、"/en/index.html"。
+  // 统一用“去掉语言前缀后的路径”判定，避免再出现「前缀列表漏掉空串 → 主页整个功能失效」。
+  const path = stripLangPrefix(location.pathname);
+  return path === "/" || path === "/index.html";
 }
 
 /**
@@ -283,12 +306,8 @@ function resetSearchPageCardState() {
  * @returns {boolean} 如果是视频播放页则返回true，否则返回false。
  */
 function isCurrentPageVideo() {
-  const path = location.pathname;
-  const prefixes = getLangPrefixes();
-
-  // 遍历所有前缀，只要路径以 "/语言前缀/video/" 开头即可
-  // 如果 prefix 是 ""，则匹配 "/video/"
-  return prefixes.some(prefix => path.startsWith(`${prefix}/video/`)) || location.pathname.startsWith("/video/");
+  // 兼容多语言前缀：/en/video/BVxxx 与 /video/BVxxx 都算播放页。
+  return stripLangPrefix(location.pathname).startsWith("/video/");
 }
 
 /**
@@ -508,7 +527,7 @@ function installUrlChangeWatcher(handler) {
  * @returns {boolean} 如果是分类页则返回true，否则返回false。
  */
 function isCurrentPageCategory() {
-  return location.pathname.startsWith("/c/");
+  return stripLangPrefix(location.pathname).startsWith("/c/");
 }
 
 /**
@@ -534,7 +553,9 @@ function initializeCategoryPage() {
  * @returns {boolean} 如果是排行榜页则返回true，否则返回false。
  */
 function isCurrentPageRanking() {
-  return /^\/(v\/popular(\/rank.*)?|ranking)/.test(location.pathname);
+  return /^\/(v\/popular(\/rank.*)?|ranking)/.test(
+    stripLangPrefix(location.pathname)
+  );
 }
 
 /**

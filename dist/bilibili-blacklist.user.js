@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name        Bilibili-BlackList
 // @namespace   https://github.com/HeavenTTT/bilibili-blacklist
-// @version     2.0.5
+// @version     2.0.6
 // @author      HeavenTTT
 // @description Bilibili UP屏蔽插件 - 屏蔽UP主视频卡片，支持精确匹配和正则匹配，支持视频页面、分类页面、搜索页面等。
 // @match       *://*.bilibili.com/*
@@ -4592,23 +4592,33 @@ const LANG_STR = [
   "tr",
 ];
 function getLangPrefixes() {
-  return LANG_STR.map(lang => `/${lang}`);
+  return LANG_STR.map((lang) => (lang === "zh-Hans" ? "" : `/${lang}`));
+}
+
+function getLangPrefix() {
+  const path = location.pathname;
+  const prefixes = getLangPrefixes();
+  for (let i = 0; i < prefixes.length; i++) {
+    const prefix = prefixes[i];
+    if (!prefix) continue;
+    if (path === prefix || path.startsWith(prefix + "/")) return prefix;
+  }
+  return "";
+}
+
+function stripLangPrefix(pathname) {
+  const prefix = getLangPrefix();
+  if (!prefix) return pathname;
+  const rest = pathname.slice(prefix.length);
+  return rest === "" ? "/" : rest;
 }
 let isfirstLoad = true;
 document.addEventListener("DOMContentLoaded", initializeScript);
 
 function isCurrentPageMain() {
   if (location.hostname !== "www.bilibili.com") return false;
-  
-  const path = location.pathname;
-  const prefixes = getLangPrefixes(); 
-
-  return prefixes.some(prefix => {
-    const rootPath = prefix === "" ? "/" : `${prefix}/`;
-    const indexPath = `${prefix}/index.html`;
-    
-    return path === rootPath || path === indexPath || path === prefix;
-  });
+  const path = stripLangPrefix(location.pathname);
+  return path === "/" || path === "/index.html";
 }
 
 function initializeMainPage() {
@@ -4696,10 +4706,7 @@ function resetSearchPageCardState() {
 }
 
 function isCurrentPageVideo() {
-  const path = location.pathname;
-  const prefixes = getLangPrefixes();
-
-  return prefixes.some(prefix => path.startsWith(`${prefix}/video/`));
+  return stripLangPrefix(location.pathname).startsWith("/video/");
 }
 
 const VIDEO_PAGE_SETTLE_MS = 5000;
@@ -4830,7 +4837,7 @@ function installUrlChangeWatcher(handler) {
 
 
 function isCurrentPageCategory() {
-  return location.pathname.startsWith("/c/");
+  return stripLangPrefix(location.pathname).startsWith("/c/");
 }
 
 function initializeCategoryPage() {
@@ -4842,7 +4849,9 @@ function initializeCategoryPage() {
 }
 
 function isCurrentPageRanking() {
-  return /^\/(v\/popular(\/rank.*)?|ranking)/.test(location.pathname);
+  return /^\/(v\/popular(\/rank.*)?|ranking)/.test(
+    stripLangPrefix(location.pathname)
+  );
 }
 
 const RANKING_CARD_SELECTOR = ".bili-video-card, .rank-item, .video-card, .rank-card";
